@@ -36,7 +36,6 @@
         th { background-color: #2d7a43; color: #ffffff; font-size: 13px; text-transform: uppercase; }
         tr:nth-child(even) { background-color: #f7faf8; }
         
-        /* Highlight specific columns matching color preferences */
         .txt-correct { color: #2d7a43; font-weight: 700; } /* Green */
         .txt-wrong { color: #ca3c3c; font-weight: 700; }   /* Red */
         .txt-none { color: #2b5cb8; font-weight: 700; }    /* Blue */
@@ -65,28 +64,30 @@
                 </tr>
             </thead>
             <tbody id="gridBody">
-                <tr><td colspan="6" class="empty">Listening to online stream updates...</td></tr>
+                <tr><td colspan="6" class="empty">Connecting to cloud database stream...</td></tr>
             </tbody>
         </table>
     </div>
 
     <script>
-        // Configured directly with your live Firebase instance link
         const DATABASE_URL = "https://lomhji-default-rtdb.asia-southeast1.firebasedatabase.app";
 
-        function connectLiveStream() {
-            const eventSource = new EventSource(`${DATABASE_URL}/teams.json`);
-            
-            eventSource.addEventListener('put', (e) => {
-                const packet = JSON.parse(e.data);
-                renderDashboard(packet.data);
-            });
+        // Bulletproof Fetch Polling Loop (Runs every 1000 milliseconds)
+        async function fetchCloudUpdates() {
+            try {
+                const response = await fetch(`${DATABASE_URL}/teams.json`);
+                const dataObject = await response.json();
+                renderDashboard(dataObject);
+            } catch (error) {
+                console.error("Connection sync error:", error);
+            }
         }
 
         function renderDashboard(dataObject) {
             const tbody = document.getElementById('gridBody');
-            if (!dataObject) {
-                tbody.innerHTML = `<tr><td colspan="6" class="empty">No live scoring records found. Waiting for Client updates...</td></tr>`;
+            
+            if (!dataObject || Object.keys(dataObject).length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" class="empty">No scoring records found. Submit values via the Scorer panel!</td></tr>`;
                 return;
             }
 
@@ -95,9 +96,33 @@
                 ...dataObject[key]
             }));
 
-            // Excel Rank Logic (Sort Descending by Total Score)
-            teamList.sort((a, b) => b.totalScore - a.totalScore);
+            // Sort Descending by Total Score
+            teamList.sort((a, b) => (b.totalScore || 0) - (a.totalScore || 0));
 
             tbody.innerHTML = teamList.map((team, index) => `
                 <tr>
                     <td><strong>#${index + 1}</strong></td>
+                    <td><strong>${team.id}</strong></td>
+                    <td class="txt-correct">${team.correct || 0}</td>
+                    <td class="txt-wrong">${team.wrong || 0}</td>
+                    <td class="txt-none">${team.noAnswer || 0}</td>
+                    <td class="score-total">${team.totalScore || 0} pts</td>
+                </tr>
+            `).join('');
+        }
+
+        async function wipeCloudData() {
+            if(confirm("Wipe all team scores from the cloud database?")) {
+                await fetch(`${DATABASE_URL}/teams.json`, { method: 'DELETE' });
+                fetchCloudUpdates();
+            }
+        }
+
+        // Run right away when opening page
+        fetchCloudUpdates();
+
+        // Automatically call the database every 1 second continuously
+        setInterval(fetchCloudUpdates, 1000);
+    </script>
+</body>
+</html>
